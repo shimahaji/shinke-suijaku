@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>神経衰弱 — あなた vs BOT</title>
+<style>
+  *{box-sizing:border-box;}
+  html{
+    height:100vh;
+    height:100dvh;
+  }
+  body{
+    height:100vh;
+    height:100dvh;
+    margin:0;
+    overflow:hidden;
+    background:radial-gradient(ellipse at 50% -20%, #1a7a5a 0%, #0a3b2b 45%, #041b14 100%);
+    color:#eaf4ef;
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",system-ui,-apple-system,sans-serif;
+    display:flex;
+    justify-content:center;
+    padding:8px 10px;
+    user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .wrap{
+    width:100%;
+    max-width:1240px;
+    height:100%;
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    overflow:hidden;
+  }
+
+  /* ---------- HUD ---------- */
+  .hud{
+    flex-shrink:0;
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    background:rgba(0,0,0,.28);
+    border:1px solid rgba(255,255,255,.09);
+    border-radius:10px;
+    padding:5px 14px;
+  }
+  .hud-item{display:flex;flex-direction:column;align-items:center;gap:0;min-width:80px;}
+  .hud-label{font-size:10px;letter-spacing:.12em;color:#9fc9b8;}
+  .hud-value{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15;}
+  .hud-item.player .hud-value{color:#7fe3b6;}
+  .hud-item.bot .hud-value{color:#ff9b9b;}
+  .hud-value.danger{color:#ff5c5c !important;animation:pulse .8s infinite;}
+  @keyframes pulse{50%{opacity:.45;}}
+
+  /* ---------- ターンバー ---------- */
+  .turnbar{
+    flex-shrink:0;
+    display:flex;align-items:center;gap:10px;
+    background:rgba(0,0,0,.22);
+    border:1px solid rgba(255,255,255,.08);
+    border-radius:10px;
+    padding:6px 14px;
+  }
+  .turn-label{font-weight:700;font-size:13px;min-width:86px;}
+  .turnbar.bot-turn .turn-label{color:#ffb3b3;}
+  .turn-track{
+    flex:1;height:7px;border-radius:99px;
+    background:rgba(255,255,255,.12);overflow:hidden;
+  }
+  .turn-fill{
+    height:100%;width:100%;border-radius:99px;
+    background:linear-gradient(90deg,#3ddc97,#9cf0c7);
+    transition:width .06s linear,background .2s;
+  }
+  .turnbar.bot-turn .turn-fill{background:linear-gradient(90deg,#ff8fab,#ffc2d1);}
+  .turn-fill.danger{background:linear-gradient(90deg,#ff3b3b,#ff8a5c) !important;}
+  .turn-sec{font-variant-numeric:tabular-nums;font-size:13px;min-width:44px;text-align:right;}
+
+  /* ---------- 盤面（JSで --cw / --gap を自動計算） ---------- */
+  .board{
+    --cw:40px;
+    --gap:4px;
+    flex:1;
+    min-height:0;
+    display:grid;
+    grid-template-columns:repeat(13, var(--cw));
+    grid-auto-rows:calc(var(--cw) * 7 / 5);
+    gap:var(--gap);
+    justify-content:center;
+    align-content:center;
+    overflow:hidden;
+  }
+  .card{
+    width:100%;
+    height:100%;
+    perspective:700px;
+    cursor:pointer;
+    padding:0;border:none;background:transparent;
+  }
+  .card .inner{
+    position:relative;width:100%;height:100%;
+    transform-style:preserve-3d;
+    transition:transform .38s cubic-bezier(.4,.1,.3,1);
+    border-radius:5px;
+  }
+  .card.flipped .inner{transform:rotateY(180deg);}
+  .card .face{
+    position:absolute;inset:0;border-radius:5px;
+    backface-visibility:hidden;-webkit-backface-visibility:hidden;
+    display:flex;align-items:center;justify-content:center;
+    overflow:hidden;
+  }
+  .card .back{
+    background:repeating-linear-gradient(45deg,#22436b 0 6px,#2c5585 6px 12px);
+    border:1px solid rgba(255,255,255,.25);
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.08);
+  }
+  .card .back::after{
+    content:"";position:absolute;inset:12%;
+    border:1px solid rgba(255,255,255,.22);border-radius:3px;
+  }
+  .card .front{
+    background:linear-gradient(160deg,#ffffff,#eef2f5);
+    border:1px solid rgba(0,0,0,.28);
+    transform:rotateY(180deg);
+    flex-direction:column;gap:0;
+    box-shadow:inset 0 0 10px rgba(0,0,0,.06);
+  }
+  .card .front .rank{
+    font-weight:800;line-height:1;
+    font-size:calc(var(--cw) * 0.30);
+  }
+  .card .front .suit{
+    line-height:1;
+    font-size:calc(var(--cw) * 0.34);
+  }
+  .card .front.red{color:#c1121f;}
+  .card .front.black{color:#1b1b1b;}
+
+  .card:not(.flipped):not(.matched):hover .inner{
+    transform:translateY(-2px) scale(1.05);
+    box-shadow:0 5px 12px rgba(0,0,0,.45);
+  }
+  .card.matched{cursor:default;opacity:.36;filter:grayscale(.45);transition:opacity .3s;}
+
+  /* ---------- リザルト ---------- */
+  .overlay{
+    position:fixed;inset:0;
+    background:rgba(3,15,11,.82);
+    backdrop-filter:blur(6px);
+    display:flex;align-items:center;justify-content:center;
+    opacity:0;pointer-events:none;transition:opacity .3s;z-index:50;
+    padding:16px;
+  }
+  .overlay.show{opacity:1;pointer-events:auto;}
+  .modal{
+    background:linear-gradient(160deg,#10402f,#0a2b20);
+    border:1px solid rgba(255,255,255,.15);
+    border-radius:16px;
+    padding:26px 34px;
+    text-align:center;
+    box-shadow:0 24px 60px rgba(0,0,0,.6);
+    transform:scale(.9);transition:transform .3s;
+    max-width:92vw;
+  }
+  .overlay.show .modal{transform:scale(1);}
+  .modal h2{margin:0 0 10px;font-size:24px;}
+  .modal p{margin:0 0 20px;color:#a9d3c3;line-height:1.7;font-size:14px;}
+  .modal button{
+    background:linear-gradient(180deg,#2fd08d,#1aa36a);
+    border:none;color:#04241a;font-weight:800;font-size:15px;
+    padding:10px 34px;border-radius:999px;cursor:pointer;
+    box-shadow:0 6px 18px rgba(47,208,141,.35);
+    transition:transform .15s,box-shadow .15s;
+  }
+  .modal button:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(47,208,141,.45);}
+  .modal button:active{transform:translateY(0);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hud">
+    <div class="hud-item player">
+      <div class="hud-label">あなた</div>
+      <div class="hud-value" id="pScore">0</div>
+    </div>
+    <div class="hud-item timer">
+      <div class="hud-label">残り時間</div>
+      <div class="hud-value" id="gTimer">15:00</div>
+    </div>
+    <div class="hud-item bot">
+      <div class="hud-label">BOT</div>
+      <div class="hud-value" id="bScore">0</div>
+    </div>
+  </header>
+
+  <div class="turnbar" id="turnBar">
+    <div class="turn-label" id="turnLabel">あなたの番</div>
+    <div class="turn-track"><div class="turn-fill" id="turnFill"></div></div>
+    <div class="turn-sec" id="turnSec">15.0</div>
+  </div>
+
+  <div class="board" id="board"></div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h2 id="resultTitle"></h2>
+    <p id="resultDetail"></p>
+    <button id="restartBtn">もう一度</button>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+/* ================= 定数 ================= */
+const SUITS = [
+  { s:'♠', c:'black' },
+  { s:'♥', c:'red'   },
+  { s:'♦', c:'red'   },
+  { s:'♣', c:'black' }
+];
+const RANKS       = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const TOTAL_PAIRS = 26;
+const TURN_LIMIT  = 15;
+const GAME_LIMIT  = 15 * 60;
+
+/* ================= DOM ================= */
+const boardEl     = document.getElementById('board');
+const pScoreEl    = document.getElementById('pScore');
+const bScoreEl    = document.getElementById('bScore');
+const gTimerEl    = document.getElementById('gTimer');
+const turnBarEl   = document.getElementById('turnBar');
+const turnLabelEl = document.getElementById('turnLabel');
+const turnFillEl  = document.getElementById('turnFill');
+const turnSecEl   = document.getElementById('turnSec');
+const overlayEl   = document.getElementById('overlay');
+const resTitleEl  = document.getElementById('resultTitle');
+const resDetailEl = document.getElementById('resultDetail');
+const restartBtn  = document.getElementById('restartBtn');
+const wrapEl      = document.querySelector('.wrap');
+const hudEl       = document.querySelector('.hud');
+const turnEl      = document.querySelector('.turnbar');
+
+/* ================= 状態 ================= */
+let deck          = [];
+let flipped       = [];
+let currentPlayer = 'player';
+let playerPairs   = 0;
+let botPairs      = 0;
+let gameOver      = false;
+let locked        = false;
+let botKnown      = new Set();
+let gameLeft      = GAME_LIMIT;
+let turnLeft      = TURN_LIMIT;
+let turnTimerId   = null;
+let gameTimerId   = null;
+let gameEndAt     = 0;
+let turnEndAt     = 0;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ================= レイアウト自動フィット =================
+   画面の幅・高さからカードサイズを計算して --cw を更新。
+   13列 × 4行 = 52枚 がスクロールなしで収まる。
+========================================================= */
+function fitBoard(){
+  if(!wrapEl || !boardEl) return;
+  const WRAP_GAP = 8; // .wrap の gap
+  const availW = wrapEl.clientWidth;
+  const availH = wrapEl.clientHeight
+               - hudEl.offsetHeight
+               - turnEl.offsetHeight
+               - WRAP_GAP * 2;
+
+  if(availW <= 0 || availH <= 0) return;
+
+  const cols = 13;
+  const rows = 4;
+  const gap  = Math.max(2, Math.min(7, Math.floor(availW * 0.005)));
+  const cw = Math.floor(Math.min(
+    (availW - gap * (cols - 1)) / cols,
+    (availH - gap * (rows - 1)) / rows * 5 / 7
+  ));
+
+  boardEl.style.setProperty('--gap', gap + 'px');
+  boardEl.style.setProperty('--cw', Math.max(22, cw) + 'px');
+}
+window.addEventListener('resize', fitBoard);
+window.addEventListener('orientationchange', () => setTimeout(fitBoard, 120));
+if(window.ResizeObserver){
+  new ResizeObserver(fitBoard).observe(wrapEl);
+}
+
+/* ================= ユーティリティ ================= */
+function shuffle(a){
+  for(let i=a.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+function fmtTime(sec){
+  const m = Math.floor(sec/60);
+  const s = Math.floor(sec%60);
+  return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+}
+
+/* ================= 初期化 ================= */
+function init(){
+  clearInterval(turnTimerId); turnTimerId = null;
+  clearInterval(gameTimerId); gameTimerId = null;
+
+  deck = [];
+  let id = 0;
+  for(const suit of SUITS){
+    for(const rank of RANKS){
+      deck.push({
+        id: id++, rank, suit: suit.s, color: suit.c,
+        matched:false, faceUp:false, el:null
+      });
+    }
+  }
+  shuffle(deck);
+
+  flipped = [];
+  playerPairs = 0;
+  botPairs = 0;
+  gameOver = false;
+  locked = false;
+  botKnown = new Set();
+  gameLeft = GAME_LIMIT;
+  turnLeft = TURN_LIMIT;
+
+  boardEl.innerHTML = '';
+  deck.forEach(card => {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML =
+      '<div class="inner">' +
+        '<div class="face back"></div>' +
+        '<div class="face front ' + card.color + '">' +
+          '<div class="rank">' + card.rank + '</div>' +
+          '<div class="suit">' + card.suit + '</div>' +
+        '</div>' +
+      '</div>';
+    el.addEventListener('click', () => onPlayerClick(card));
+    card.el = el;
+    boardEl.appendChild(el);
+  });
+
+  updateHUD();
+  updateGameTimerDisplay();
+  overlayEl.classList.remove('show');
+
+  requestAnimationFrame(fitBoard);
+  startGameTimer();
+  startTurn('player');
+}
+
+/* ================= タイマー ================= */
+function startGameTimer(){
+  clearInterval(gameTimerId);
+  gameEndAt = Date.now() + GAME_LIMIT * 1000;
+  gameTimerId = setInterval(() => {
+    if(gameOver) return;
+    gameLeft = Math.max(0, (gameEndAt - Date.now()) / 1000);
+    updateGameTimerDisplay();
+    if(gameLeft <= 0) endGame('time');
+  }, 100);
+}
+function updateGameTimerDisplay(){
+  gTimerEl.textContent = fmtTime(gameLeft);
+  gTimerEl.classList.toggle('danger', gameLeft <= 60);
+}
+
+function startTurnTimer(){
+  clearInterval(turnTimerId);
+  turnLeft = TURN_LIMIT;
+  turnEndAt = Date.now() + TURN_LIMIT * 1000;
+  updateTurnDisplay();
+  turnTimerId = setInterval(() => {
+    turnLeft = Math.max(0, (turnEndAt - Date.now()) / 1000);
+    updateTurnDisplay();
+    if(turnLeft <= 0){
+      clearInterval(turnTimerId); turnTimerId = null;
+      onTurnTimeout();
+    }
+  }, 50);
+}
+function stopTurnTimer(){
+  if(turnTimerId){ clearInterval(turnTimerId); turnTimerId = null; }
+}
+function updateTurnDisplay(){
+  turnSecEl.textContent = turnLeft.toFixed(1);
+  turnFillEl.style.width = (turnLeft / TURN_LIMIT * 100) + '%';
+  turnFillEl.classList.toggle('danger', turnLeft <= 5);
+}
+
+/* ================= ターン制御 ================= */
+function startTurn(who){
+  if(gameOver) return;
+  currentPlayer = who;
+  flipped = [];
+  locked = false;
+
+  turnLabelEl.textContent = (who === 'player') ? 'あなたの番' : 'BOTの番';
+  turnBarEl.classList.toggle('bot-turn', who === 'bot');
+
+  startTurnTimer();
+
+  if(who === 'bot'){
+    setTimeout(() => {
+      if(!gameOver && currentPlayer === 'bot') botTurn();
+    }, 700);
+  }
+}
+
+function onTurnTimeout(){
+  if(gameOver) return;
+  flipped.forEach(c => { c.faceUp = false; renderCard(c); });
+  flipped = [];
+  startTurn(currentPlayer === 'player' ? 'bot' : 'player');
+}
+
+/* ================= カード操作 ================= */
+function renderCard(card){
+  card.el.classList.toggle('flipped', card.faceUp || card.matched);
+  card.el.classList.toggle('matched', card.matched);
+}
+
+async function flipCard(card){
+  if(!card || card.matched || card.faceUp) return;
+  card.faceUp = true;
+  renderCard(card);
+  botKnown.add(card.id);
+  flipped.push(card);
+  await sleep(320);
+}
+
+/* ================= プレイヤー入力 ================= */
+async function onPlayerClick(card){
+  if(gameOver || locked || currentPlayer !== 'player') return;
+  if(card.matched || card.faceUp) return;
+
+  locked = true;
+  await flipCard(card);
+  if(gameOver) return;
+
+  if(flipped.length >= 2){
+    await resolveTurn();
+  }else{
+    locked = false;
+  }
+}
+
+/* ================= 手番の判定 ================= */
+async function resolveTurn(){
+  stopTurnTimer();
+
+  if(flipped.length < 2){
+    startTurn(currentPlayer === 'player' ? 'bot' : 'player');
+    return;
+  }
+
+  const a = flipped[0];
+  const b = flipped[1];
+  const isMatch = (a.rank === b.rank);
+
+  await sleep(650);
+
+  if(isMatch){
+    a.matched = true;
+    b.matched = true;
+    a.el.classList.add('matched');
+    b.el.classList.add('matched');
+
+    if(currentPlayer === 'player') playerPairs++;
+    else                           botPairs++;
+
+    flipped = [];
+    updateHUD();
+
+    await sleep(450);
+
+    if(playerPairs + botPairs >= TOTAL_PAIRS){ endGame('clear'); return; }
+
+    startTurn(currentPlayer);
+
+  }else{
+    await sleep(650);
+
+    a.faceUp = false;
+    b.faceUp = false;
+    renderCard(a);
+    renderCard(b);
+    flipped = [];
+
+    await sleep(280);
+    if(gameOver) return;
+
+    startTurn(currentPlayer === 'player' ? 'bot' : 'player');
+  }
+}
+
+/* ================= BOT（一度出たカードは完全記憶） ================= */
+function botChooseTwoCards(){
+  const unmatched = deck.filter(c => !c.matched);
+  const known     = unmatched.filter(c => botKnown.has(c.id));
+  const unknown   = unmatched.filter(c => !botKnown.has(c.id));
+
+  const byRank = new Map();
+  for(const c of known){
+    if(byRank.has(c.rank)) return [byRank.get(c.rank), c];
+    byRank.set(c.rank, c);
+  }
+
+  if(unknown.length > 0){
+    const first = unknown[Math.floor(Math.random() * unknown.length)];
+    const partner = known.find(c => c.rank === first.rank);
+    if(partner) return [first, partner];
+
+    const rest = unknown.filter(c => c.id !== first.id);
+    if(rest.length > 0) return [first, rest[Math.floor(Math.random() * rest.length)]];
+    if(known.length > 0) return [first, known[0]];
+    return [first];
+  }
+
+  return [known[0], known[1]];
+}
+
+async function botTurn(){
+  if(gameOver || currentPlayer !== 'bot') return;
+  locked = true;
+
+  await sleep(500);
+  if(gameOver || currentPlayer !== 'bot') return;
+
+  const plan = botChooseTwoCards();
+  if(!plan || plan.length < 2){ await resolveTurn(); return; }
+
+  await flipCard(plan[0]);
+  await sleep(850);
+  if(gameOver || currentPlayer !== 'bot') return;
+
+  await flipCard(plan[1]);
+  if(gameOver || currentPlayer !== 'bot') return;
+
+  await resolveTurn();
+}
+
+/* ================= HUD ================= */
+function updateHUD(){
+  pScoreEl.textContent = playerPairs;
+  bScoreEl.textContent = botPairs;
+}
+
+/* ================= ゲーム終了 ================= */
+function endGame(reason){
+  if(gameOver) return;
+  gameOver = true;
+  locked = true;
+  stopTurnTimer();
+  clearInterval(gameTimerId); gameTimerId = null;
+
+  let title;
+  if(playerPairs > botPairs)      title = '🎉 あなたの勝ち！';
+  else if(botPairs > playerPairs) title = '🤖 BOTの勝ち…';
+  else                            title = '🤝 引き分け';
+
+  let sub = 'あなた ' + playerPairs + ' ペア ／ BOT ' + botPairs + ' ペア';
+  if(reason === 'time')       sub += '<br>時間切れ（15分経過）';
+  else if(reason === 'clear') sub += '<br>全ペア獲得！';
+
+  resTitleEl.textContent  = title;
+  resDetailEl.innerHTML   = sub;
+  overlayEl.classList.add('show');
+}
+
+/* ================= 起動 ================= */
+restartBtn.addEventListener('click', init);
+init();
+
+})();
+</script>
+</body>
+</html>
